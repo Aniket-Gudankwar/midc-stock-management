@@ -59,8 +59,10 @@ function PlantDispatch() {
       return;
     }
 
-    // Plant Name OPTIONAL hai.
-    // Yahan koi validation nahi hai.
+    if (!form.plant_name.trim()) {
+  alert("Plant name enter karo.");
+  return;
+}
 
     setLoading(true);
 
@@ -75,7 +77,7 @@ function PlantDispatch() {
           form.unit === "BAG"
             ? Number(form.kg_per_bag)
             : null,
-        plant_name: form.plant_name.trim() || null,
+        plant_name: form.plant_name.trim(),
         remarks: form.remarks.trim() || null,
       });
 
@@ -222,19 +224,20 @@ function PlantDispatch() {
               )}
 
               <div className="field">
-                <label>Plant Name (Optional)</label>
+                <label>Plant Name</label>
 
-                <input
-                  type="text"
-                  value={form.plant_name}
-                  onChange={(e) =>
-                    update(
-                      "plant_name",
-                      e.target.value
-                    )
-                  }
-                  placeholder="Optional"
-                />
+<input
+  type="text"
+  value={form.plant_name}
+  onChange={(e) =>
+    update(
+      "plant_name",
+      e.target.value
+    )
+  }
+  placeholder="Enter plant name"
+  required
+/>
               </div>
 
               <div className="field">

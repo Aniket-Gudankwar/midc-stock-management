@@ -6,6 +6,10 @@ import autoTable from "jspdf-autotable";
 
 function StockReport() {
   const [entries, setEntries] = useState([]);
+  const [dispatches, setDispatches] = useState([]);
+  const [processHistory, setProcessHistory] = useState([]);
+  const [wastage, setWastage] = useState([]);
+  const [productStock, setProductStock] = useState([]);
 
   const [currentStock, setCurrentStock] = useState({
     LL: 0,
@@ -18,99 +22,197 @@ function StockReport() {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
 
+  const [loading, setLoading] = useState(false);
+
+  // =========================================================
+  // LOAD ALL REPORT DATA
+  // =========================================================
+
   const loadEntries = async () => {
-    // =========================
-    // STOCK ENTRIES
-    // =========================
+    setLoading(true);
 
-    const {
-      data: stockData,
-      error: stockError,
-    } = await supabase
-      .from("stock_entries")
-      .select("*")
-      .order("entry_date", {
-        ascending: false,
-      })
-      .order("id", {
-        ascending: false,
+    try {
+      // -------------------------------------------------------
+      // STOCK ENTRIES
+      // -------------------------------------------------------
+
+      const {
+        data: stockData,
+        error: stockError,
+      } = await supabase
+        .from("stock_entries")
+        .select("*")
+        .order("entry_date", {
+          ascending: false,
+        })
+        .order("id", {
+          ascending: false,
+        });
+
+      if (stockError) {
+        throw new Error(
+          "Stock data: " + stockError.message
+        );
+      }
+
+      // -------------------------------------------------------
+      // PLANT DISPATCH
+      // -------------------------------------------------------
+
+      const {
+        data: dispatchData,
+        error: dispatchError,
+      } = await supabase
+        .from("stock_dispatches")
+        .select("*")
+        .order("dispatch_date", {
+          ascending: false,
+        })
+        .order("id", {
+          ascending: false,
+        });
+
+      if (dispatchError) {
+        throw new Error(
+          "Dispatch data: " +
+            dispatchError.message
+        );
+      }
+
+      // -------------------------------------------------------
+      // MANUFACTURING + CUTTING HISTORY
+      // -------------------------------------------------------
+
+      const {
+        data: processData,
+        error: processError,
+      } = await supabase
+        .from("manufacturing_outputs")
+        .select("*")
+        .order("production_date", {
+          ascending: false,
+        })
+        .order("id", {
+          ascending: false,
+        });
+
+      if (processError) {
+        throw new Error(
+          "Manufacturing/Cutting data: " +
+            processError.message
+        );
+      }
+
+      // -------------------------------------------------------
+      // WASTAGE
+      // -------------------------------------------------------
+
+      const {
+        data: wastageData,
+        error: wastageError,
+      } = await supabase
+        .from("production_wastage")
+        .select("*")
+        .order("wastage_date", {
+          ascending: false,
+        })
+        .order("id", {
+          ascending: false,
+        });
+
+      if (wastageError) {
+        throw new Error(
+          "Wastage data: " +
+            wastageError.message
+        );
+      }
+
+      // -------------------------------------------------------
+      // FINISHED PRODUCT STOCK
+      // -------------------------------------------------------
+
+      const {
+        data: productData,
+        error: productError,
+      } = await supabase
+        .from("product_stock")
+        .select(
+          "product_name, quantity, unit, updated_at"
+        )
+        .order("product_name", {
+          ascending: true,
+        });
+
+      if (productError) {
+        throw new Error(
+          "Product stock data: " +
+            productError.message
+        );
+      }
+
+      setEntries(stockData || []);
+      setDispatches(dispatchData || []);
+      setProcessHistory(processData || []);
+      setWastage(wastageData || []);
+      setProductStock(productData || []);
+
+      // =======================================================
+      // CURRENT RAW MATERIAL STOCK
+      // =======================================================
+
+      const current = {
+        LL: 0,
+        LD: 0,
+        PP: 0,
+      };
+
+      // ADD OLD + NEW STOCK
+      (stockData || []).forEach((item) => {
+        if (
+          current[item.stock_name] !==
+          undefined
+        ) {
+          current[item.stock_name] += Number(
+            item.total_kg || 0
+          );
+        }
       });
 
-    if (stockError) {
-      console.error("Stock error:", stockError);
-      alert("Stock data load failed: " + stockError.message);
-      return;
-    }
-
-    // =========================
-    // PLANT DISPATCH
-    // =========================
-
-    const {
-      data: dispatchData,
-      error: dispatchError,
-    } = await supabase
-      .from("stock_dispatches")
-      .select("*")
-      .order("dispatch_date", {
-        ascending: false,
+      // SUBTRACT PLANT DISPATCH
+      (dispatchData || []).forEach((item) => {
+        if (
+          current[item.stock_name] !==
+          undefined
+        ) {
+          current[item.stock_name] -= Number(
+            item.total_kg || 0
+          );
+        }
       });
 
-    if (dispatchError) {
+      setCurrentStock(current);
+    } catch (error) {
       console.error(
-        "Dispatch error:",
-        dispatchError
+        "Report loading error:",
+        error
       );
 
       alert(
-        "Dispatch data load failed: " +
-          dispatchError.message
+        "Report loading failed: " +
+          error.message
       );
-
-      return;
+    } finally {
+      setLoading(false);
     }
-
-    setEntries(stockData || []);
-
-    // =========================
-    // CURRENT STOCK CALCULATION
-    // STOCK - PLANT DISPATCH
-    // =========================
-
-    const current = {
-      LL: 0,
-      LD: 0,
-      PP: 0,
-    };
-
-    // OLD + NEW STOCK
-    (stockData || []).forEach((item) => {
-      if (current[item.stock_name] !== undefined) {
-        current[item.stock_name] += Number(
-          item.total_kg || 0
-        );
-      }
-    });
-
-    // MINUS PLANT DISPATCH
-    (dispatchData || []).forEach((item) => {
-      if (current[item.stock_name] !== undefined) {
-        current[item.stock_name] -= Number(
-          item.total_kg || 0
-        );
-      }
-    });
-
-    setCurrentStock(current);
   };
 
   useEffect(() => {
     loadEntries();
   }, []);
 
-  // =========================
-  // FILTERED STOCK ENTRIES
-  // =========================
+  // =========================================================
+  // FILTER STOCK ENTRIES
+  // =========================================================
 
   const filtered = useMemo(() => {
     return entries.filter((entry) => {
@@ -152,9 +254,101 @@ function StockReport() {
     toDate,
   ]);
 
-  // =========================
-  // FILTER TOTALS
-  // =========================
+  // =========================================================
+  // FILTER DISPATCHES
+  // =========================================================
+
+  const filteredDispatches = useMemo(() => {
+    return dispatches.filter((item) => {
+      if (
+        stockFilter !== "ALL" &&
+        item.stock_name !== stockFilter
+      ) {
+        return false;
+      }
+
+      if (
+        fromDate &&
+        item.dispatch_date < fromDate
+      ) {
+        return false;
+      }
+
+      if (
+        toDate &&
+        item.dispatch_date > toDate
+      ) {
+        return false;
+      }
+
+      return true;
+    });
+  }, [
+    dispatches,
+    stockFilter,
+    fromDate,
+    toDate,
+  ]);
+
+  // =========================================================
+  // FILTER PROCESS HISTORY
+  // =========================================================
+
+  const filteredProcessHistory = useMemo(() => {
+    return processHistory.filter((item) => {
+      if (
+        fromDate &&
+        item.production_date < fromDate
+      ) {
+        return false;
+      }
+
+      if (
+        toDate &&
+        item.production_date > toDate
+      ) {
+        return false;
+      }
+
+      return true;
+    });
+  }, [
+    processHistory,
+    fromDate,
+    toDate,
+  ]);
+
+  // =========================================================
+  // FILTER WASTAGE
+  // =========================================================
+
+  const filteredWastage = useMemo(() => {
+    return wastage.filter((item) => {
+      if (
+        fromDate &&
+        item.wastage_date < fromDate
+      ) {
+        return false;
+      }
+
+      if (
+        toDate &&
+        item.wastage_date > toDate
+      ) {
+        return false;
+      }
+
+      return true;
+    });
+  }, [
+    wastage,
+    fromDate,
+    toDate,
+  ]);
+
+  // =========================================================
+  // TOTALS
+  // =========================================================
 
   const totalKg = filtered.reduce(
     (sum, item) =>
@@ -168,18 +362,50 @@ function StockReport() {
     0
   );
 
-  // =========================
-  // PDF GENERATION
-  // =========================
+  const totalWastage =
+    filteredWastage.reduce(
+      (sum, item) =>
+        sum + Number(item.quantity || 0),
+      0
+    );
 
-  const generatePDF = (type) => {
+  // =========================================================
+  // PDF HELPERS
+  // =========================================================
+
+  const formatNumber = (value) => {
+    return Number(value || 0).toLocaleString(
+      "en-IN",
+      {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }
+    );
+  };
+
+  const addSectionTitle = (
+    doc,
+    title,
+    y
+  ) => {
+    doc.setFontSize(13);
+    doc.setFont(undefined, "bold");
+    doc.text(title, 14, y);
+
+    doc.setFont(undefined, "normal");
+
+    return y + 7;
+  };
+
+  // =========================================================
+  // CURRENT STOCK PDF
+  // =========================================================
+
+  const generateCurrentPDF = () => {
     const doc = new jsPDF();
 
-    // =========================
-    // PDF HEADER
-    // =========================
-
     doc.setFontSize(18);
+    doc.setFont(undefined, "bold");
 
     doc.text(
       "MIDC Stock Management",
@@ -187,87 +413,167 @@ function StockReport() {
       18
     );
 
-    // =========================
-    // CURRENT STOCK PDF
-    // =========================
-
-    if (type === "CURRENT") {
-      doc.setFontSize(13);
-
-      doc.text(
-        "Current Stock Report",
-        14,
-        28
-      );
-
-      const ll = Number(
-        currentStock.LL || 0
-      );
-
-      const ld = Number(
-        currentStock.LD || 0
-      );
-
-      const pp = Number(
-        currentStock.PP || 0
-      );
-
-      const total = ll + ld + pp;
-
-      autoTable(doc, {
-        startY: 35,
-
-        head: [
-          [
-            "Stock",
-            "Current Stock",
-          ],
-        ],
-
-        body: [
-          [
-            "LL",
-            `${ll.toLocaleString()} KG`,
-          ],
-          [
-            "LD",
-            `${ld.toLocaleString()} KG`,
-          ],
-          [
-            "PP",
-            `${pp.toLocaleString()} KG`,
-          ],
-          [
-            "TOTAL",
-            `${total.toLocaleString()} KG`,
-          ],
-        ],
-      });
-
-      doc.save(
-        "MIDC-Current-Stock.pdf"
-      );
-
-      return;
-    }
-
-    // =========================
-    // HISTORY / COMPLETE PDF
-    // =========================
-
-    const pdfData =
-      type === "HISTORY"
-        ? filtered
-        : entries;
-
     doc.setFontSize(13);
+    doc.setFont(undefined, "normal");
 
     doc.text(
-      type === "HISTORY"
-        ? "Stock History Report"
-        : "Complete Stock Report",
+      "Current Raw Material Stock Report",
       14,
       28
+    );
+
+    const ll = Number(currentStock.LL || 0);
+    const ld = Number(currentStock.LD || 0);
+    const pp = Number(currentStock.PP || 0);
+
+    const total = ll + ld + pp;
+
+    autoTable(doc, {
+      startY: 35,
+
+      head: [
+        [
+          "Stock Material",
+          "Available Stock",
+          "Unit",
+        ],
+      ],
+
+      body: [
+        ["LL", formatNumber(ll), "KG"],
+        ["LD", formatNumber(ld), "KG"],
+        ["PP", formatNumber(pp), "KG"],
+        [
+          "TOTAL",
+          formatNumber(total),
+          "KG",
+        ],
+      ],
+
+      styles: {
+        fontSize: 10,
+      },
+
+      headStyles: {
+        fontStyle: "bold",
+      },
+    });
+
+    let y =
+      doc.lastAutoTable.finalY + 15;
+
+    // Finished Product Stock
+    y = addSectionTitle(
+      doc,
+      "Finished Product Stock",
+      y
+    );
+
+    autoTable(doc, {
+      startY: y,
+
+      head: [
+        [
+          "Product",
+          "Available Quantity",
+          "Unit",
+        ],
+      ],
+
+      body: productStock.map((item) => [
+        item.product_name || "",
+        formatNumber(item.quantity),
+        item.unit || "KG",
+      ]),
+
+      styles: {
+        fontSize: 10,
+      },
+
+      headStyles: {
+        fontStyle: "bold",
+      },
+    });
+
+    doc.save(
+      "MIDC-Current-Stock-Report.pdf"
+    );
+  };
+
+  // =========================================================
+  // STOCK HISTORY PDF
+  // =========================================================
+
+  const generateHistoryPDF = () => {
+    const doc = new jsPDF(
+      "landscape"
+    );
+
+    doc.setFontSize(18);
+    doc.setFont(undefined, "bold");
+
+    doc.text(
+      "MIDC Stock Management",
+      14,
+      18
+    );
+
+    doc.setFontSize(13);
+    doc.setFont(undefined, "normal");
+
+    doc.text(
+      "Stock Transaction History",
+      14,
+      28
+    );
+
+    const rows = [];
+
+    // STOCK ENTRIES
+    filtered.forEach((item) => {
+      rows.push([
+        item.entry_date || "",
+        item.stock_type || "",
+        item.stock_name || "",
+        item.quantity ?? "",
+        formatNumber(item.total_kg),
+        item.unit || "KG",
+        item.rate != null
+          ? `Rs. ${formatNumber(item.rate)}`
+          : "",
+        item.total_rate != null
+          ? `Rs. ${formatNumber(
+              item.total_rate
+            )}`
+          : "",
+        item.plant_name || "",
+        item.remarks || "",
+      ]);
+    });
+
+    // DISPATCH
+    filteredDispatches.forEach(
+      (item) => {
+        rows.push([
+          item.dispatch_date || "",
+          "DISPATCH",
+          item.stock_name || "",
+          item.quantity ?? "",
+          formatNumber(item.total_kg),
+          item.unit || "KG",
+          "",
+          "",
+          item.plant_name || "",
+          item.remarks || "",
+        ]);
+      }
+    );
+
+    // SORT DATE DESCENDING
+    rows.sort((a, b) =>
+      String(b[0]).localeCompare(
+        String(a[0])
+      )
     );
 
     autoTable(doc, {
@@ -278,103 +584,864 @@ function StockReport() {
           "Date",
           "Type",
           "Stock",
-          "Unit",
           "Qty",
           "Total KG",
+          "Unit",
           "Rate",
-          "Total",
+          "Amount",
+          "Plant",
+          "Remarks",
         ],
       ],
 
-      body: pdfData.map((item) => {
-        let rateText = "";
-        let totalText = "";
+      body: rows,
 
-        if (item.rate !== null && item.rate !== undefined) {
-          rateText = `Rs. ${Number(
-            item.rate
-          ).toLocaleString()}`;
-        }
+      styles: {
+        fontSize: 8,
+      },
 
-        if (
-          item.total_rate !== null &&
-          item.total_rate !== undefined
-        ) {
-          totalText = `Rs. ${Number(
-            item.total_rate
-          ).toLocaleString()}`;
-        }
+      headStyles: {
+        fontStyle: "bold",
+      },
 
-        return [
-          item.entry_date || "",
-          item.stock_type || "",
-          item.stock_name || "",
-          item.unit || "",
-          item.quantity ?? "",
-          `${Number(
-            item.total_kg || 0
-          ).toLocaleString()} KG`,
-          rateText,
-          totalText,
-        ];
-      }),
+      margin: {
+        left: 10,
+        right: 10,
+      },
     });
 
-    const pdfTotalKg = pdfData.reduce(
-      (sum, item) =>
-        sum + Number(item.total_kg || 0),
-      0
-    );
+    let finalY =
+      doc.lastAutoTable.finalY + 10;
 
-    const pdfTotalAmount = pdfData.reduce(
-      (sum, item) =>
-        sum + Number(item.total_rate || 0),
-      0
-    );
-
-    const finalY =
-      doc.lastAutoTable &&
-      doc.lastAutoTable.finalY
-        ? doc.lastAutoTable.finalY
-        : 35;
-
-    doc.setFontSize(11);
+    doc.setFontSize(10);
 
     doc.text(
-      `Total KG: ${pdfTotalKg.toLocaleString()} KG`,
+      `Stock Added: ${formatNumber(
+        filtered.reduce(
+          (sum, item) =>
+            sum +
+            Number(item.total_kg || 0),
+          0
+        )
+      )} KG`,
       14,
-      finalY + 10
+      finalY
     );
 
+    finalY += 7;
+
     doc.text(
-      `Total Amount: Rs. ${pdfTotalAmount.toLocaleString()}`,
+      `Plant Dispatch: ${formatNumber(
+        filteredDispatches.reduce(
+          (sum, item) =>
+            sum +
+            Number(item.total_kg || 0),
+          0
+        )
+      )} KG`,
       14,
-      finalY + 18
+      finalY
+    );
+
+    finalY += 7;
+
+    doc.text(
+      `Total Amount: Rs. ${formatNumber(
+        totalAmount
+      )}`,
+      14,
+      finalY
     );
 
     doc.save(
-      type === "HISTORY"
-        ? "MIDC-Stock-History.pdf"
-        : "MIDC-Complete-Report.pdf"
+      "MIDC-Stock-History-Report.pdf"
     );
   };
 
-  // =========================
+  // =========================================================
+  // PROCESS PDF
+  // =========================================================
+
+  const generateProcessPDF = () => {
+    const doc = new jsPDF(
+      "landscape"
+    );
+
+    doc.setFontSize(18);
+    doc.setFont(undefined, "bold");
+
+    doc.text(
+      "MIDC Stock Management",
+      14,
+      18
+    );
+
+    doc.setFontSize(13);
+    doc.setFont(undefined, "normal");
+
+    doc.text(
+      "Manufacturing & Cutting Report",
+      14,
+      28
+    );
+
+    autoTable(doc, {
+      startY: 35,
+
+      head: [
+        [
+          "Date",
+          "Process",
+          "Input Material / Product",
+          "Input Qty",
+          "Output Product",
+          "Output Qty",
+          "Wastage",
+          "Unit",
+          "Plant",
+          "Remarks",
+        ],
+      ],
+
+      body:
+        filteredProcessHistory.map(
+          (item) => [
+            item.production_date || "",
+            item.process_stage || "",
+            item.input_stock || "",
+            formatNumber(
+              item.input_quantity
+            ),
+            item.product_name || "",
+            formatNumber(
+              item.output_quantity
+            ),
+            formatNumber(
+              item.wastage_quantity
+            ),
+            item.unit || "KG",
+            item.plant_name || "",
+            item.remarks || "",
+          ]
+        ),
+
+      styles: {
+        fontSize: 8,
+      },
+
+      headStyles: {
+        fontStyle: "bold",
+      },
+
+      margin: {
+        left: 10,
+        right: 10,
+      },
+    });
+
+    const totalInput =
+      filteredProcessHistory.reduce(
+        (sum, item) =>
+          sum +
+          Number(
+            item.input_quantity || 0
+          ),
+        0
+      );
+
+    const totalOutput =
+      filteredProcessHistory.reduce(
+        (sum, item) =>
+          sum +
+          Number(
+            item.output_quantity || 0
+          ),
+        0
+      );
+
+    const processWastage =
+      filteredProcessHistory.reduce(
+        (sum, item) =>
+          sum +
+          Number(
+            item.wastage_quantity || 0
+          ),
+        0
+      );
+
+    const finalY =
+      doc.lastAutoTable.finalY + 10;
+
+    doc.setFontSize(10);
+
+    doc.text(
+      `Total Input: ${formatNumber(
+        totalInput
+      )} KG`,
+      14,
+      finalY
+    );
+
+    doc.text(
+      `Total Output: ${formatNumber(
+        totalOutput
+      )} KG`,
+      80,
+      finalY
+    );
+
+    doc.text(
+      `Total Wastage: ${formatNumber(
+        processWastage
+      )} KG`,
+      150,
+      finalY
+    );
+
+    doc.save(
+      "MIDC-Manufacturing-Cutting-Report.pdf"
+    );
+  };
+
+  // =========================================================
+  // WASTAGE PDF
+  // =========================================================
+
+  const generateWastagePDF = () => {
+    const doc = new jsPDF(
+      "landscape"
+    );
+
+    doc.setFontSize(18);
+    doc.setFont(undefined, "bold");
+
+    doc.text(
+      "MIDC Stock Management",
+      14,
+      18
+    );
+
+    doc.setFontSize(13);
+    doc.setFont(undefined, "normal");
+
+    doc.text(
+      "Wastage Report",
+      14,
+      28
+    );
+
+    autoTable(doc, {
+      startY: 35,
+
+      head: [
+        [
+          "Date",
+          "Process",
+          "Input Material / Product",
+          "Output Product",
+          "Wastage",
+          "Unit",
+          "Plant",
+        ],
+      ],
+
+      body: filteredWastage.map(
+        (item) => {
+          const history =
+            processHistory.find(
+              (process) =>
+                process.consumption_id ===
+                item.consumption_id
+            );
+
+          return [
+            item.wastage_date || "",
+            item.process_stage || "",
+            history?.input_stock || "—",
+            history?.product_name || "—",
+            formatNumber(item.quantity),
+            item.unit || "KG",
+            item.plant_name || "",
+          ];
+        }
+      ),
+
+      styles: {
+        fontSize: 9,
+      },
+
+      headStyles: {
+        fontStyle: "bold",
+      },
+    });
+
+    const manufacturingWastage =
+      filteredWastage
+        .filter(
+          (item) =>
+            item.process_stage ===
+            "Manufacturing"
+        )
+        .reduce(
+          (sum, item) =>
+            sum +
+            Number(item.quantity || 0),
+          0
+        );
+
+    const cuttingWastage =
+      filteredWastage
+        .filter(
+          (item) =>
+            item.process_stage ===
+            "Cutting"
+        )
+        .reduce(
+          (sum, item) =>
+            sum +
+            Number(item.quantity || 0),
+          0
+        );
+
+    const finalY =
+      doc.lastAutoTable.finalY + 10;
+
+    doc.setFontSize(10);
+
+    doc.text(
+      `Total Wastage: ${formatNumber(
+        totalWastage
+      )} KG`,
+      14,
+      finalY
+    );
+
+    doc.text(
+      `Manufacturing Wastage: ${formatNumber(
+        manufacturingWastage
+      )} KG`,
+      85,
+      finalY
+    );
+
+    doc.text(
+      `Cutting Wastage: ${formatNumber(
+        cuttingWastage
+      )} KG`,
+      180,
+      finalY
+    );
+
+    doc.save(
+      "MIDC-Wastage-Report.pdf"
+    );
+  };
+
+  // =========================================================
+  // COMPLETE REPORT
+  // =========================================================
+
+  const generateCompletePDF = () => {
+    const doc = new jsPDF(
+      "landscape"
+    );
+
+    // =======================================================
+    // COVER / HEADER
+    // =======================================================
+
+    doc.setFontSize(20);
+    doc.setFont(undefined, "bold");
+
+    doc.text(
+      "MIDC Stock Management",
+      14,
+      18
+    );
+
+    doc.setFontSize(14);
+    doc.setFont(undefined, "normal");
+
+    doc.text(
+      "Complete Stock & Production Report",
+      14,
+      28
+    );
+
+    doc.setFontSize(9);
+
+    const generatedDate =
+      new Date().toLocaleString(
+        "en-IN"
+      );
+
+    doc.text(
+      `Generated: ${generatedDate}`,
+      14,
+      35
+    );
+
+    if (fromDate || toDate) {
+      doc.text(
+        `Report Period: ${
+          fromDate || "Beginning"
+        } to ${
+          toDate || "Present"
+        }`,
+        14,
+        41
+      );
+    }
+
+    // =======================================================
+    // 1. CURRENT STOCK
+    // =======================================================
+
+    let y = fromDate || toDate
+      ? 50
+      : 45;
+
+    y = addSectionTitle(
+      doc,
+      "1. Current Raw Material Stock",
+      y
+    );
+
+    const ll = Number(
+      currentStock.LL || 0
+    );
+
+    const ld = Number(
+      currentStock.LD || 0
+    );
+
+    const pp = Number(
+      currentStock.PP || 0
+    );
+
+    const rawTotal =
+      ll + ld + pp;
+
+    autoTable(doc, {
+      startY: y,
+
+      head: [
+        [
+          "LL",
+          "LD",
+          "PP",
+          "Total Raw Material",
+        ],
+      ],
+
+      body: [
+        [
+          `${formatNumber(ll)} KG`,
+          `${formatNumber(ld)} KG`,
+          `${formatNumber(pp)} KG`,
+          `${formatNumber(
+            rawTotal
+          )} KG`,
+        ],
+      ],
+
+      styles: {
+        fontSize: 10,
+      },
+
+      headStyles: {
+        fontStyle: "bold",
+      },
+    });
+
+    // =======================================================
+    // 2. STOCK TRANSACTIONS
+    // =======================================================
+
+    y =
+      doc.lastAutoTable.finalY + 12;
+
+    y = addSectionTitle(
+      doc,
+      "2. Stock Transactions",
+      y
+    );
+
+    const transactionRows = [];
+
+    filtered.forEach((item) => {
+      transactionRows.push([
+        item.entry_date || "",
+        item.stock_type || "",
+        item.stock_name || "",
+        formatNumber(item.total_kg),
+        item.unit || "KG",
+        item.rate != null
+          ? `Rs. ${formatNumber(item.rate)}`
+          : "",
+        item.total_rate != null
+          ? `Rs. ${formatNumber(
+              item.total_rate
+            )}`
+          : "",
+        item.plant_name || "",
+      ]);
+    });
+
+    filteredDispatches.forEach(
+      (item) => {
+        transactionRows.push([
+          item.dispatch_date || "",
+          "DISPATCH",
+          item.stock_name || "",
+          formatNumber(item.total_kg),
+          item.unit || "KG",
+          "",
+          "",
+          item.plant_name || "",
+        ]);
+      }
+    );
+
+    transactionRows.sort((a, b) =>
+      String(b[0]).localeCompare(
+        String(a[0])
+      )
+    );
+
+    autoTable(doc, {
+      startY: y,
+
+      head: [
+        [
+          "Date",
+          "Type",
+          "Stock",
+          "Quantity",
+          "Unit",
+          "Rate",
+          "Amount",
+          "Plant",
+        ],
+      ],
+
+      body: transactionRows,
+
+      styles: {
+        fontSize: 8,
+      },
+
+      headStyles: {
+        fontStyle: "bold",
+      },
+    });
+
+    // =======================================================
+    // 3. MANUFACTURING + CUTTING
+    // =======================================================
+
+    doc.addPage();
+
+    y = 20;
+
+    y = addSectionTitle(
+      doc,
+      "3. Manufacturing & Cutting",
+      y
+    );
+
+    autoTable(doc, {
+      startY: y,
+
+      head: [
+        [
+          "Date",
+          "Process",
+          "Input",
+          "Input Qty",
+          "Output",
+          "Output Qty",
+          "Wastage",
+          "Unit",
+          "Plant",
+        ],
+      ],
+
+      body:
+        filteredProcessHistory.map(
+          (item) => [
+            item.production_date || "",
+            item.process_stage || "",
+            item.input_stock || "",
+            formatNumber(
+              item.input_quantity
+            ),
+            item.product_name || "",
+            formatNumber(
+              item.output_quantity
+            ),
+            formatNumber(
+              item.wastage_quantity
+            ),
+            item.unit || "KG",
+            item.plant_name || "",
+          ]
+        ),
+
+      styles: {
+        fontSize: 8,
+      },
+
+      headStyles: {
+        fontStyle: "bold",
+      },
+    });
+
+    // =======================================================
+    // 4. WASTAGE
+    // =======================================================
+
+    doc.addPage();
+
+    y = 20;
+
+    y = addSectionTitle(
+      doc,
+      "4. Wastage Details",
+      y
+    );
+
+    autoTable(doc, {
+      startY: y,
+
+      head: [
+        [
+          "Date",
+          "Process",
+          "Input",
+          "Output",
+          "Wastage",
+          "Unit",
+          "Plant",
+        ],
+      ],
+
+      body: filteredWastage.map(
+        (item) => {
+          const history =
+            processHistory.find(
+              (process) =>
+                process.consumption_id ===
+                item.consumption_id
+            );
+
+          return [
+            item.wastage_date || "",
+            item.process_stage || "",
+            history?.input_stock || "—",
+            history?.product_name || "—",
+            formatNumber(
+              item.quantity
+            ),
+            item.unit || "KG",
+            item.plant_name || "",
+          ];
+        }
+      ),
+
+      styles: {
+        fontSize: 9,
+      },
+
+      headStyles: {
+        fontStyle: "bold",
+      },
+    });
+
+    // =======================================================
+    // 5. FINISHED PRODUCT STOCK
+    // =======================================================
+
+    doc.addPage();
+
+    y = 20;
+
+    y = addSectionTitle(
+      doc,
+      "5. Finished Product Stock",
+      y
+    );
+
+    autoTable(doc, {
+      startY: y,
+
+      head: [
+        [
+          "Product",
+          "Available Quantity",
+          "Unit",
+          "Last Updated",
+        ],
+      ],
+
+      body: productStock.map(
+        (item) => [
+          item.product_name || "",
+          formatNumber(
+            item.quantity
+          ),
+          item.unit || "KG",
+          item.updated_at
+            ? new Date(
+                item.updated_at
+              ).toLocaleString(
+                "en-IN"
+              )
+            : "",
+        ]
+      ),
+
+      styles: {
+        fontSize: 9,
+      },
+
+      headStyles: {
+        fontStyle: "bold",
+      },
+    });
+
+    // =======================================================
+    // FINAL SUMMARY
+    // =======================================================
+
+    y =
+      doc.lastAutoTable.finalY + 15;
+
+    y = addSectionTitle(
+      doc,
+      "6. Report Summary",
+      y
+    );
+
+    const manufacturingWastage =
+      filteredWastage
+        .filter(
+          (item) =>
+            item.process_stage ===
+            "Manufacturing"
+        )
+        .reduce(
+          (sum, item) =>
+            sum +
+            Number(item.quantity || 0),
+          0
+        );
+
+    const cuttingWastage =
+      filteredWastage
+        .filter(
+          (item) =>
+            item.process_stage ===
+            "Cutting"
+        )
+        .reduce(
+          (sum, item) =>
+            sum +
+            Number(item.quantity || 0),
+          0
+        );
+
+    autoTable(doc, {
+      startY: y,
+
+      head: [
+        [
+          "Particular",
+          "Quantity",
+        ],
+      ],
+
+      body: [
+        [
+          "Current Raw Material Stock",
+          `${formatNumber(
+            rawTotal
+          )} KG`,
+        ],
+        [
+          "Stock Transactions",
+          `${filtered.length} Entries`,
+        ],
+        [
+          "Plant Dispatch",
+          `${formatNumber(
+            filteredDispatches.reduce(
+              (sum, item) =>
+                sum +
+                Number(
+                  item.total_kg || 0
+                ),
+              0
+            )
+          )} KG`,
+        ],
+        [
+          "Manufacturing / Cutting Records",
+          `${filteredProcessHistory.length}`,
+        ],
+        [
+          "Manufacturing Wastage",
+          `${formatNumber(
+            manufacturingWastage
+          )} KG`,
+        ],
+        [
+          "Cutting Wastage",
+          `${formatNumber(
+            cuttingWastage
+          )} KG`,
+        ],
+        [
+          "Total Wastage",
+          `${formatNumber(
+            totalWastage
+          )} KG`,
+        ],
+        [
+          "Finished Products",
+          `${productStock.length}`,
+        ],
+      ],
+
+      styles: {
+        fontSize: 9,
+      },
+
+      headStyles: {
+        fontStyle: "bold",
+      },
+    });
+
+    doc.save(
+      "MIDC-COMPLETE-STOCK-REPORT.pdf"
+    );
+  };
+
+  // =========================================================
   // PAGE
-  // =========================
+  // =========================================================
 
   return (
     <div className="app">
+
       <Header
         title="Stock Report"
-        subtitle="View and download stock reports"
+        subtitle="Complete stock, production and wastage reports"
       />
 
       <main className="dashboard">
 
-        {/* =========================
-            CURRENT STOCK SUMMARY
-        ========================= */}
+        {/* CURRENT STOCK */}
 
         <div className="stock-summary">
 
@@ -382,9 +1449,10 @@ function StockReport() {
             <span>LL Current Stock</span>
 
             <strong>
-              {Number(
-                currentStock.LL || 0
-              ).toLocaleString()} KG
+              {formatNumber(
+                currentStock.LL
+              )}{" "}
+              KG
             </strong>
           </div>
 
@@ -392,9 +1460,10 @@ function StockReport() {
             <span>LD Current Stock</span>
 
             <strong>
-              {Number(
-                currentStock.LD || 0
-              ).toLocaleString()} KG
+              {formatNumber(
+                currentStock.LD
+              )}{" "}
+              KG
             </strong>
           </div>
 
@@ -402,19 +1471,19 @@ function StockReport() {
             <span>PP Current Stock</span>
 
             <strong>
-              {Number(
-                currentStock.PP || 0
-              ).toLocaleString()} KG
+              {formatNumber(
+                currentStock.PP
+              )}{" "}
+              KG
             </strong>
           </div>
 
         </div>
 
-        {/* =========================
-            FILTERS
-        ========================= */}
+        {/* FILTERS */}
 
         <div className="form-card">
+
           <h2>Report Filters</h2>
 
           <div className="form-grid">
@@ -425,7 +1494,9 @@ function StockReport() {
               <select
                 value={stockFilter}
                 onChange={(e) =>
-                  setStockFilter(e.target.value)
+                  setStockFilter(
+                    e.target.value
+                  )
                 }
               >
                 <option value="ALL">
@@ -452,7 +1523,9 @@ function StockReport() {
               <select
                 value={typeFilter}
                 onChange={(e) =>
-                  setTypeFilter(e.target.value)
+                  setTypeFilter(
+                    e.target.value
+                  )
                 }
               >
                 <option value="ALL">
@@ -476,7 +1549,9 @@ function StockReport() {
                 type="date"
                 value={fromDate}
                 onChange={(e) =>
-                  setFromDate(e.target.value)
+                  setFromDate(
+                    e.target.value
+                  )
                 }
               />
             </div>
@@ -488,7 +1563,9 @@ function StockReport() {
                 type="date"
                 value={toDate}
                 onChange={(e) =>
-                  setToDate(e.target.value)
+                  setToDate(
+                    e.target.value
+                  )
                 }
               />
             </div>
@@ -496,19 +1573,18 @@ function StockReport() {
           </div>
         </div>
 
-        {/* =========================
-            PDF BUTTONS
-        ========================= */}
+        {/* DOWNLOAD BUTTONS */}
 
         <div className="form-card">
-          <h2>Download PDF</h2>
+
+          <h2>Download Reports</h2>
 
           <div className="pdf-buttons">
 
             <button
               className="save-button"
-              onClick={() =>
-                generatePDF("CURRENT")
+              onClick={
+                generateCurrentPDF
               }
             >
               📄 Current Stock
@@ -516,8 +1592,8 @@ function StockReport() {
 
             <button
               className="save-button"
-              onClick={() =>
-                generatePDF("HISTORY")
+              onClick={
+                generateHistoryPDF
               }
             >
               📄 Stock History
@@ -525,19 +1601,35 @@ function StockReport() {
 
             <button
               className="save-button"
-              onClick={() =>
-                generatePDF("COMPLETE")
+              onClick={
+                generateProcessPDF
               }
             >
-              📄 Complete Report
+              ⚙️ Manufacturing & Cutting
+            </button>
+
+            <button
+              className="save-button"
+              onClick={
+                generateWastagePDF
+              }
+            >
+              ♻️ Wastage Report
+            </button>
+
+            <button
+              className="save-button"
+              onClick={
+                generateCompletePDF
+              }
+            >
+              📊 Complete Report
             </button>
 
           </div>
         </div>
 
-        {/* =========================
-            REPORT SUMMARY
-        ========================= */}
+        {/* SUMMARY */}
 
         <div className="form-card">
 
@@ -547,15 +1639,24 @@ function StockReport() {
               <h2>Stock Entries</h2>
 
               <p>
-                {filtered.length} records found
+                {filtered.length} stock records
+                {" | "}
+                {filteredProcessHistory.length}{" "}
+                production records
+                {" | "}
+                {filteredWastage.length}{" "}
+                wastage records
               </p>
             </div>
 
             <button
               className="refresh-button"
               onClick={loadEntries}
+              disabled={loading}
             >
-              Refresh
+              {loading
+                ? "Loading..."
+                : "Refresh"}
             </button>
 
           </div>
@@ -563,10 +1664,13 @@ function StockReport() {
           <div className="calculation-box">
 
             <div>
-              <span>Total KG</span>
+              <span>Total Stock</span>
 
               <strong>
-                {totalKg.toLocaleString()} KG
+                {formatNumber(
+                  totalKg
+                )}{" "}
+                KG
               </strong>
             </div>
 
@@ -575,98 +1679,22 @@ function StockReport() {
 
               <strong>
                 Rs.{" "}
-                {totalAmount.toLocaleString()}
+                {formatNumber(
+                  totalAmount
+                )}
               </strong>
             </div>
 
-          </div>
+            <div>
+              <span>Total Wastage</span>
 
-          {/* =========================
-              TABLE
-          ========================= */}
-
-          <div className="table-wrapper">
-
-            <table>
-
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Type</th>
-                  <th>Stock</th>
-                  <th>Unit</th>
-                  <th>Quantity</th>
-                  <th>Total KG</th>
-                  <th>Rate</th>
-                  <th>Total Rate</th>
-                </tr>
-              </thead>
-
-              <tbody>
-
-                {filtered.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan="8"
-                      style={{
-                        textAlign: "center",
-                        padding: "30px",
-                      }}
-                    >
-                      No records found
-                    </td>
-                  </tr>
-                ) : (
-                  filtered.map((entry) => (
-                    <tr key={entry.id}>
-
-                      <td>
-                        {entry.entry_date}
-                      </td>
-
-                      <td>
-                        {entry.stock_type}
-                      </td>
-
-                      <td>
-                        {entry.stock_name}
-                      </td>
-
-                      <td>
-                        {entry.unit}
-                      </td>
-
-                      <td>
-                        {entry.quantity}
-                      </td>
-
-                      <td>
-                        {Number(
-                          entry.total_kg || 0
-                        ).toLocaleString()} KG
-                      </td>
-
-                      <td>
-                        Rs.{" "}
-                        {Number(
-                          entry.rate || 0
-                        ).toLocaleString()}
-                      </td>
-
-                      <td>
-                        Rs.{" "}
-                        {Number(
-                          entry.total_rate || 0
-                        ).toLocaleString()}
-                      </td>
-
-                    </tr>
-                  ))
-                )}
-
-              </tbody>
-
-            </table>
+              <strong>
+                {formatNumber(
+                  totalWastage
+                )}{" "}
+                KG
+              </strong>
+            </div>
 
           </div>
 

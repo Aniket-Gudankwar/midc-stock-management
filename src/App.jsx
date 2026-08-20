@@ -9,6 +9,9 @@ import CurrentStock from "./pages/CurrentStock";
 import PlantDispatch from "./pages/PlantDispatch";
 import PlantStock from "./pages/PlantStock";
 import Manufacturing from "./pages/Manufacturing";
+import Cutting from "./pages/Cutting";
+import ProductStock from "./pages/ProductStock";
+import Wastage from "./pages/Wastage";
 
 function App() {
   return (
@@ -22,6 +25,9 @@ function App() {
         <Route path="/plant-dispatch" element={<PlantDispatch />} />
         <Route path="/plant-stock" element={<PlantStock />} />
         <Route path="/manufacturing" element={<Manufacturing />} />
+        <Route path="/cutting" element={<Cutting />} />
+        <Route path="/product-stock" element={<ProductStock />} />
+        <Route path="/wastage" element={<Wastage />} />
       </Routes>
     </BrowserRouter>
   );
