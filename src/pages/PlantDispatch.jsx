@@ -11,7 +11,7 @@ function PlantDispatch() {
     unit: "KG",
     quantity: "",
     kg_per_bag: "",
-    plant_name: "",
+    plant_name: "Plant",
     remarks: "",
   });
 
@@ -224,21 +224,14 @@ function PlantDispatch() {
               )}
 
               <div className="field">
-                <label>Plant Name</label>
+  <label>Plant Name</label>
 
-<input
-  type="text"
-  value={form.plant_name}
-  onChange={(e) =>
-    update(
-      "plant_name",
-      e.target.value
-    )
-  }
-  placeholder="Enter plant name"
-  required
-/>
-              </div>
+  <input
+    type="text"
+    value="Plant"
+    readOnly
+  />
+</div>
 
               <div className="field">
                 <label>Remarks (Optional)</label>

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
 import Header from "../components/Header";
 
-const MAIN_PLANT = "Main Plant";
+const MAIN_PLANT = "Plant";
 
 function Manufacturing() {
   const [availableStocks, setAvailableStocks] = useState([]);
